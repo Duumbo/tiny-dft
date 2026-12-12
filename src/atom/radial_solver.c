@@ -37,11 +37,15 @@ int radial_count_nodes(const radial_function *uf)
     radial_function_check(uf);
     const double *u = uf->f;
     const size_t N = uf->grid->n;
-    /* Points with |u| <= 1e-12 max|u| count as zero. Eigenvectors from LAPACK
-     * (radial_fd.c) carry rounding noise of ~1e-16 max|u| in the far tail,
-     * whose random signs would count as nodes (measured 2026-12-12: real nodes
-     * have neighbours with |u| >= 1e-4 max|u|). A real node is still seen,
-     * because the comparison is with the previous point above the threshold. */
+    /* A node is a sign change between consecutive SIGNIFICANT samples: the
+     * zero itself usually lies between two grid points and is never sampled.
+     * Samples with |u| <= 1e-12 max|u| are not significant and are skipped,
+     * so the comparison is with the last significant sample before them.
+     * This makes rounding noise harmless: LAPACK eigenvectors (radial_fd.c)
+     * carry noise of ~1e-16 max|u| in the far tail, whose random signs would
+     * otherwise count as nodes, and noise around a true node cannot count
+     * that node twice. Measured 2026-12-12: real nodes have neighbouring
+     * samples with |u| >= 1e-4 max|u|, far above the threshold. */
     double umax = 0.0;
     for (size_t i = 0; i < N; i++)
         umax = fmax(umax, fabs(u[i]));
