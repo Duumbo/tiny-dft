@@ -1,0 +1,117 @@
+/* test_radial_solver.c -- hydrogen-like ions, where everything is known exactly.
+ *
+ * Reference values (Hartree units):
+ *   eigenvalues  eps_n = -Z^2/(2 n^2)        [S36] eq. 18.39.35; [S35] eq. (2.24) (in Ry)
+ *   1s orbital   u = 2 Z^{3/2} r e^{-Z r}    [S36] eq. 18.39.34 with n=1, l=0;
+ *                                            [S35] eq. (2.29) gives the same (u = r R, R = sqrt(4 pi) psi)
+ *   2p orbital   u = (1/2) sqrt(Z/6) Z^2 r^2 e^{-Z r/2}   [S36] eq. 18.39.34 with n=2, l=1
+ *
+ * Grid as in the [S35] code: x_min = -8 (r_min = e^{-8}/Z), r_max = 100 bohr,
+ * step h ~ 0.01 in ln r. Tolerances: see the comments at each check; they are
+ * set from the measured errors (run with -v to print them).
+ * Measured at h = 0.01 (2026-12-12): eigenvalue relative errors 1.6e-10 to
+ * 4.9e-9 (worst: 4s), the same for Z = 1, 3, 10.
+ */
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "atom/radial_grid.h"
+#include "atom/radial_solver.h"
+#include "test_util.h"
+
+static int verbose = 0;
+
+/* Grid with step close to h, from e^{-8}/Z to r_max. */
+static radial_grid *make_grid(double Z, double r_max, double h)
+{
+    double r_min = exp(-8.0) / Z;
+    size_t n = (size_t)(log(r_max / r_min) / h) + 1;
+    return radial_grid_alloc_log(n, r_min, r_max);
+}
+
+static double solve_coulomb(const radial_grid *g, double Z, int n, int l, double *u)
+{
+    double *v = malloc(g->n * sizeof *v);
+    for (size_t i = 0; i < g->n; i++)
+        v[i] = -Z / g->r[i];
+    double e = radial_solve(g, v, Z, n, l, 0.0, 1e-10, u); /* see radial_solver.h on tol */
+    free(v);
+    return e;
+}
+
+/* Max relative error |eps - exact|/|exact| over all (n, l) with n <= nmax. */
+static double max_eigen_error(double Z, double h, int nmax)
+{
+    radial_grid *g = make_grid(Z, 100.0, h);
+    double *u = malloc(g->n * sizeof *u);
+    double worst = 0.0;
+    for (int n = 1; n <= nmax; n++)
+        for (int l = 0; l < n; l++) {
+            double e = solve_coulomb(g, Z, n, l, u);
+            double exact = -Z * Z / (2.0 * n * n);
+            double err = fabs(e - exact) / fabs(exact);
+            if (verbose)
+                printf("  Z=%g h=%.4f n=%d l=%d eps=%.12f rel.err=%.2e\n", Z, h, n, l, e, err);
+            if (err > worst)
+                worst = err;
+        }
+    free(u);
+    radial_grid_free(g);
+    return worst;
+}
+
+static double max_orbital_error(double Z, int n, int l)
+{
+    radial_grid *g = make_grid(Z, 100.0, 0.01);
+    double *u = malloc(g->n * sizeof *u);
+    solve_coulomb(g, Z, n, l, u);
+    double worst = 0.0;
+    for (size_t i = 0; i < g->n; i++) {
+        double r = g->r[i], exact;
+        if (n == 1 && l == 0)
+            exact = 2.0 * pow(Z, 1.5) * r * exp(-Z * r);
+        else /* n == 2, l == 1 */
+            exact = 0.5 * sqrt(Z / 6.0) * Z * Z * r * r * exp(-Z * r / 2.0);
+        if (fabs(u[i] - exact) > worst)
+            worst = fabs(u[i] - exact);
+    }
+    if (verbose)
+        printf("  orbital Z=%g n=%d l=%d max|u - exact| = %.2e\n", Z, n, l, worst);
+    free(u);
+    radial_grid_free(g);
+    return worst;
+}
+
+int main(int argc, char **argv)
+{
+    verbose = (argc > 1 && strcmp(argv[1], "-v") == 0);
+
+    /* Eigenvalues, h = 0.01, relative error. The grid scales with 1/Z, so
+     * the error scales with |eps| ~ Z^2: a relative bound is the fair test.
+     * Measured worst errors are printed with -v. 1e-8 relative: the NIST
+     * micro-Hartree data for the largest M2 atom (Ne, E_tot ~ -128 Ha) mean
+     * a relative precision of ~1e-8. */
+    CHECK(max_eigen_error(1.0, 0.01, 4) < 1e-8);
+    CHECK(max_eigen_error(3.0, 0.01, 3) < 1e-8);
+    CHECK(max_eigen_error(10.0, 0.01, 2) < 1e-8); /* deep states: tail safeguard */
+
+    /* Order of convergence. Numerov's local error is O(h^6) per step
+     * ([S35] eq. (1.30)); over ~1/h steps the global error should be O(h^4),
+     * so halving h divides the error by ~2^4 = 16 (measured: 16.0). The band
+     * [12, 20] fails if the order drops to 3 (ratio 8) or the result is a
+     * coincidence of one grid. */
+    double e1 = max_eigen_error(1.0, 0.04, 3), e2 = max_eigen_error(1.0, 0.02, 3);
+    if (verbose)
+        printf("  error ratio h=0.04 / h=0.02: %.1f\n", e1 / e2);
+    CHECK(e1 / e2 > 12.0 && e1 / e2 < 20.0);
+
+    /* Orbitals against the exact functions, pointwise. Measured max errors
+     * 2.4e-10 to 4.2e-10 (printed with -v), for orbital maxima of order 1;
+     * 1e-8 leaves a factor ~20. */
+    CHECK(max_orbital_error(1.0, 1, 0) < 1e-8);
+    CHECK(max_orbital_error(1.0, 2, 1) < 1e-8);
+    CHECK(max_orbital_error(3.0, 1, 0) < 1e-8);
+
+    return TEST_REPORT("test_radial_solver");
+}
