@@ -1,7 +1,7 @@
 # tiny-dft
 
-A minimal Kohn–Sham DFT code written from scratch in C, for learning. The project rules are in `../CLAUDE.md`,
-the milestones in `../dft-mwe-todo.md`, and the equations (with their sources) in `../notes/theory.md`.
+A minimal Kohn–Sham DFT code written from scratch in C, for learning. Every equation in the code cites its
+source; the sources are listed in [`SOURCES.md`](SOURCES.md).
 
 ## Build and test
 
@@ -28,5 +28,5 @@ Requirements: gcc (C11), LAPACKE and BLAS (OpenBLAS), FFTW3, pkg-config.
 ## Conventions
 
 - Hartree atomic units inside the code.
-- Every function implementing an equation cites `[Sxx] eq. (n)` from `../sources/registry.md`.
+- Every function implementing an equation cites `[Sxx] eq. (n)`, with `Sxx` listed in `SOURCES.md`.
 - Invariants are checked in the code with `TD_ASSERT` / `TD_ASSERT_CLOSE` (always active, even with `NDEBUG`).
