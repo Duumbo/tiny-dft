@@ -27,7 +27,8 @@
  * Aborts (TD_ASSERT) if no bound state is found. */
 void radial_solve(const radial_function *v, double Z, radial_orbital *orb, double tol);
 
-/* Number of sign changes of u on its grid (zeros at grid points not counted). */
+/* Number of nodes of u: sign changes between consecutive samples with
+ * |u| > 1e-12 max|u| (smaller samples are rounding noise; see radial_solver.c). */
 int radial_count_nodes(const radial_function *u);
 
 #endif /* TINYDFT_RADIAL_SOLVER_H */

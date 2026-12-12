@@ -87,9 +87,58 @@ static double max_orbital_error(double Z, int n, int l)
     return worst;
 }
 
+/* radial_count_nodes on hand-made functions (review of PR #3). */
+static void test_count_nodes(void)
+{
+    radial_grid *g = radial_grid_alloc_log(1001, 1e-3, 10.0);
+    radial_function u = radial_function_alloc(g);
+    const double *r = g->r;
+
+    /* (a) Zeros between samples: u = r (r - 1)(r - 2) e^{-r} has nodes at
+     * r = 1 and r = 2; check that neither is a grid point, so the count
+     * really comes from sign changes between samples. */
+    int on_grid = 0;
+    for (size_t i = 0; i < g->n; i++) {
+        u.f[i] = r[i] * (r[i] - 1.0) * (r[i] - 2.0) * exp(-r[i]);
+        on_grid |= (u.f[i] == 0.0);
+    }
+    CHECK(!on_grid);
+    CHECK(radial_count_nodes(&u) == 2);
+
+    /* (b) A zero exactly at a sample counts once, not zero or two times. */
+    const size_t k = 500;
+    for (size_t i = 0; i < g->n; i++)
+        u.f[i] = (r[i] - r[k]) * exp(-r[i]);
+    CHECK(u.f[k] == 0.0);
+    CHECK(radial_count_nodes(&u) == 1);
+
+    /* (c) Rounding noise around a true node counts once: alternate signs of
+     * size 1e-16 (below the 1e-12 relative threshold) on the 3 samples
+     * nearest to the zero. */
+    for (size_t i = 0; i < g->n; i++)
+        u.f[i] = (r[i] - r[k]) * exp(-r[i]);
+    u.f[k - 1] = 1e-16;
+    u.f[k] = -1e-16;
+    u.f[k + 1] = 1e-16;
+    CHECK(radial_count_nodes(&u) == 1);
+
+    /* (d) A nodeless function with a noisy tail (|u| ~ 1e-17 max|u|, random
+     * signs, as LAPACK eigenvectors have) has 0 nodes. */
+    for (size_t i = 0; i < g->n; i++)
+        u.f[i] = r[i] * exp(-r[i]);
+    for (size_t i = 900; i < g->n; i++)
+        u.f[i] = (i % 3 ? 1.0 : -1.0) * 1e-17;
+    CHECK(radial_count_nodes(&u) == 0);
+
+    radial_function_free(&u);
+    radial_grid_free(g);
+}
+
 int main(int argc, char **argv)
 {
     verbose = (argc > 1 && strcmp(argv[1], "-v") == 0);
+
+    test_count_nodes();
 
     /* Eigenvalues, h = 0.01, relative error. The grid scales with 1/Z, so
      * the error scales with |eps| ~ Z^2: a relative bound is the fair test.
