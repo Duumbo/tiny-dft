@@ -26,7 +26,8 @@
 double radial_solve(const radial_grid *g, const double *v, double Z, int n, int l,
                     double e_guess, double tol, double *u);
 
-/* Number of sign changes of u on the grid (zeros at grid points not counted). */
+/* Number of sign changes of u on the grid; points with |u| <= 1e-12 max|u|
+ * count as zero (rounding noise in the tails, see radial_solver.c). */
 int radial_count_nodes(const radial_grid *g, const double *u);
 
 #endif /* TINYDFT_RADIAL_SOLVER_H */

@@ -35,10 +35,19 @@ static const double TAIL_EXPONENT = 60.0;
 int radial_count_nodes(const radial_grid *g, const double *u)
 {
     TD_ASSERT(g != NULL && u != NULL, "NULL argument");
+    /* Points with |u| <= 1e-12 max|u| count as zero. Eigenvectors from LAPACK
+     * (radial_fd.c) carry rounding noise of ~1e-16 max|u| in the far tail,
+     * whose random signs would count as nodes (measured 2026-12-12: real nodes
+     * have neighbours with |u| >= 1e-4 max|u|). A real node is still seen,
+     * because the comparison is with the previous point above the threshold. */
+    double umax = 0.0;
+    for (size_t i = 0; i < g->n; i++)
+        umax = fmax(umax, fabs(u[i]));
+    const double eps = 1e-12 * umax;
     int nodes = 0;
     double prev = 0.0;
     for (size_t i = 0; i < g->n; i++) {
-        if (u[i] == 0.0)
+        if (fabs(u[i]) <= eps)
             continue;
         if (prev != 0.0 && (u[i] > 0.0) != (prev > 0.0))
             nodes++;
