@@ -5,7 +5,7 @@
 #   make clean
 
 CC      := gcc
-CFLAGS  := -std=c11 -Wall -Wextra -Wpedantic -O2 -Isrc
+CFLAGS  := -std=c11 -Wall -Wextra -Wpedantic -O2 -Isrc $(shell pkg-config --cflags lapacke fftw3)
 LDLIBS  := $(shell pkg-config --libs lapacke fftw3) -lm
 
 BUILD   := build
