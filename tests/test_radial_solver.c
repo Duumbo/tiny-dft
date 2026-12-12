@@ -30,25 +30,28 @@ static radial_grid *make_grid(double Z, double r_max, double h)
     return radial_grid_alloc_log(n, r_min, r_max);
 }
 
-static double solve_coulomb(const radial_grid *g, double Z, int n, int l, double *u)
+/* Solve the state (n, l) in -Z/r; orb->u must be allocated on g. */
+static double solve_coulomb(const radial_grid *g, double Z, int n, int l, radial_orbital *orb)
 {
-    double *v = malloc(g->n * sizeof *v);
+    radial_function v = radial_function_alloc(g);
     for (size_t i = 0; i < g->n; i++)
-        v[i] = -Z / g->r[i];
-    double e = radial_solve(g, v, Z, n, l, 0.0, 1e-10, u); /* see radial_solver.h on tol */
-    free(v);
-    return e;
+        v.f[i] = -Z / g->r[i];
+    orb->s = (shell){1.0, n, l};
+    orb->eps = 0.0;
+    radial_solve(&v, Z, orb, 1e-10); /* see radial_solver.h on tol */
+    radial_function_free(&v);
+    return orb->eps;
 }
 
 /* Max relative error |eps - exact|/|exact| over all (n, l) with n <= nmax. */
 static double max_eigen_error(double Z, double h, int nmax)
 {
     radial_grid *g = make_grid(Z, 100.0, h);
-    double *u = malloc(g->n * sizeof *u);
+    radial_orbital orb = {.u = radial_function_alloc(g)};
     double worst = 0.0;
     for (int n = 1; n <= nmax; n++)
         for (int l = 0; l < n; l++) {
-            double e = solve_coulomb(g, Z, n, l, u);
+            double e = solve_coulomb(g, Z, n, l, &orb);
             double exact = -Z * Z / (2.0 * n * n);
             double err = fabs(e - exact) / fabs(exact);
             if (verbose)
@@ -56,7 +59,7 @@ static double max_eigen_error(double Z, double h, int nmax)
             if (err > worst)
                 worst = err;
         }
-    free(u);
+    radial_function_free(&orb.u);
     radial_grid_free(g);
     return worst;
 }
@@ -64,8 +67,9 @@ static double max_eigen_error(double Z, double h, int nmax)
 static double max_orbital_error(double Z, int n, int l)
 {
     radial_grid *g = make_grid(Z, 100.0, 0.01);
-    double *u = malloc(g->n * sizeof *u);
-    solve_coulomb(g, Z, n, l, u);
+    radial_orbital orb = {.u = radial_function_alloc(g)};
+    solve_coulomb(g, Z, n, l, &orb);
+    const double *u = orb.u.f;
     double worst = 0.0;
     for (size_t i = 0; i < g->n; i++) {
         double r = g->r[i], exact;
@@ -78,7 +82,7 @@ static double max_orbital_error(double Z, int n, int l)
     }
     if (verbose)
         printf("  orbital Z=%g n=%d l=%d max|u - exact| = %.2e\n", Z, n, l, worst);
-    free(u);
+    radial_function_free(&orb.u);
     radial_grid_free(g);
     return worst;
 }

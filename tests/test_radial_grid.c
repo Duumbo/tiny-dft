@@ -1,10 +1,48 @@
-/* test_radial_grid.c -- the logarithmic grid and its integration rule. */
+/* test_radial_grid.c -- the logarithmic grid, its integration rule, and
+ * radial_function (values tied to their grid). */
+#define _POSIX_C_SOURCE 200809L
+
 #include <math.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "atom/radial_grid.h"
 #include "test_util.h"
+
+/* Run f in a child process; return 1 if it was killed by SIGABRT (TD_ASSERT). */
+static int aborts(void (*f)(void))
+{
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (freopen("/dev/null", "w", stderr) == NULL)
+            _exit(2);
+        f();
+        _exit(0);
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+}
+
+/* Two functions on two different grids (of the same size) must be refused. */
+static void mix_grids(void)
+{
+    radial_grid *g1 = radial_grid_alloc_log(100, 1e-3, 10.0);
+    radial_grid *g2 = radial_grid_alloc_log(100, 1e-3, 10.0);
+    radial_function a = radial_function_alloc(g1), b = radial_function_alloc(g2);
+    radial_function_check_same_grid(&a, &b);
+}
+
+/* An unallocated function must be refused. */
+static void integrate_unallocated(void)
+{
+    radial_function f = {0};
+    radial_integrate(&f);
+}
 
 int main(int argc, char **argv)
 {
@@ -28,20 +66,25 @@ int main(int argc, char **argv)
      * = 5.0e-11, which is the measured error (printed with -v). For r^4 e^{-r}
      * it is ~ r_min^5/5 ~ 1e-18. 1e-9: covers this truncation with margin;
      * any error from the sum rule itself would show up above it. */
-    double *f = malloc(g->n * sizeof *f);
+    radial_function f = radial_function_alloc(g);
     for (size_t i = 0; i < g->n; i++)
-        f[i] = 4.0 * g->r[i] * g->r[i] * exp(-2.0 * g->r[i]);
-    double I1 = radial_integrate(g, f);
+        f.f[i] = 4.0 * g->r[i] * g->r[i] * exp(-2.0 * g->r[i]);
+    double I1 = radial_integrate(&f);
     for (size_t i = 0; i < g->n; i++)
-        f[i] = pow(g->r[i], 4) * exp(-g->r[i]);
-    double I2 = radial_integrate(g, f);
+        f.f[i] = pow(g->r[i], 4) * exp(-g->r[i]);
+    double I2 = radial_integrate(&f);
     if (verbose)
         printf("  int 4r^2e^-2r = %.15f (err %.1e); int r^4 e^-r = %.13f (rel err %.1e)\n",
                I1, fabs(I1 - 1.0), I2, fabs(I2 / 24.0 - 1.0));
     CHECK_CLOSE(I1, 1.0, 1e-9);
     CHECK_CLOSE(I2 / 24.0, 1.0, 1e-9);
 
-    free(f);
+    radial_function_free(&f);
+    CHECK(f.f == NULL && f.grid == NULL); /* free resets the handle */
+
+    /* Grid-consistency invariants (review of PR #3). */
+    CHECK(aborts(mix_grids));
+    CHECK(aborts(integrate_unallocated));
     radial_grid_free(g);
     return TEST_REPORT("test_radial_grid");
 }
