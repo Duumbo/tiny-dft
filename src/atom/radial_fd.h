@@ -11,6 +11,7 @@
 
 #include <stddef.h>
 
+#include "atom/atom.h"
 #include "atom/radial_grid.h"
 
 typedef enum {
@@ -19,12 +20,13 @@ typedef enum {
 } radial_fd_method;
 
 /* The nstates lowest eigenpairs of -1/2 u'' + [v + l(l+1)/(2r^2)] u = eps u for
- * angular momentum l, on grid g.
- * eps: output, nstates eigenvalues, ascending.
- * u:   output, g->n x nstates, column-major (column k = state k, layout.h),
- *      each normalised (int u^2 dr = 1) and positive near r = 0; may be NULL
- *      to compute eigenvalues only. State k has k nodes (checked). */
-void radial_fd_solve(const radial_grid *g, const double *v, int l, size_t nstates,
-                     radial_fd_method method, double *eps, double *u);
+ * angular momentum l, on v's grid.
+ * orb: array of nstates orbitals. Out: orb[k].s.n = l + 1 + k, orb[k].s.l = l
+ *      (orb[k].s.occ unchanged), orb[k].eps = k-th eigenvalue (ascending).
+ *      Orbitals: either every orb[k].u is allocated on v's grid, and receives
+ *      the normalised u (positive near r = 0, k nodes, checked), or every
+ *      orb[k].u.f is NULL and only the eigenvalues are computed. */
+void radial_fd_solve(const radial_function *v, int l, size_t nstates,
+                     radial_fd_method method, radial_orbital *orb);
 
 #endif /* TINYDFT_RADIAL_FD_H */

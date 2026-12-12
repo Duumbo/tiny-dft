@@ -32,21 +32,23 @@ enum { MAX_ITER = 1000 };
  * is far below double precision relative to the orbital's maximum. */
 static const double TAIL_EXPONENT = 60.0;
 
-int radial_count_nodes(const radial_grid *g, const double *u)
+int radial_count_nodes(const radial_function *uf)
 {
-    TD_ASSERT(g != NULL && u != NULL, "NULL argument");
+    radial_function_check(uf);
+    const double *u = uf->f;
+    const size_t N = uf->grid->n;
     /* Points with |u| <= 1e-12 max|u| count as zero. Eigenvectors from LAPACK
      * (radial_fd.c) carry rounding noise of ~1e-16 max|u| in the far tail,
      * whose random signs would count as nodes (measured 2026-12-12: real nodes
      * have neighbours with |u| >= 1e-4 max|u|). A real node is still seen,
      * because the comparison is with the previous point above the threshold. */
     double umax = 0.0;
-    for (size_t i = 0; i < g->n; i++)
+    for (size_t i = 0; i < N; i++)
         umax = fmax(umax, fabs(u[i]));
     const double eps = 1e-12 * umax;
     int nodes = 0;
     double prev = 0.0;
-    for (size_t i = 0; i < g->n; i++) {
+    for (size_t i = 0; i < N; i++) {
         if (fabs(u[i]) <= eps)
             continue;
         if (prev != 0.0 && (u[i] > 0.0) != (prev > 0.0))
@@ -56,10 +58,15 @@ int radial_count_nodes(const radial_grid *g, const double *u)
     return nodes;
 }
 
-double radial_solve(const radial_grid *g, const double *v, double Z, int n, int l,
-                    double e_guess, double tol, double *u)
+void radial_solve(const radial_function *vf, double Z, radial_orbital *orb, double tol)
 {
-    TD_ASSERT(g != NULL && v != NULL && u != NULL, "NULL argument");
+    TD_ASSERT(orb != NULL, "NULL orbital");
+    radial_function_check_same_grid(vf, &orb->u);
+    const radial_grid *g = vf->grid;
+    const double *v = vf->f;
+    double *u = orb->u.f;
+    const int n = orb->s.n, l = orb->s.l;
+    const double e_guess = orb->eps;
     TD_ASSERT(g->n >= 10, "grid too small");
     TD_ASSERT(n >= 1 && l >= 0 && l < n, "need n >= 1 and 0 <= l < n");
     TD_ASSERT(Z > 0.0, "the small-r start assumes a nuclear charge Z > 0");
@@ -202,17 +209,16 @@ double radial_solve(const radial_grid *g, const double *v, double Z, int n, int 
     }
 
     /* Post-conditions. */
-    double *u2 = malloc(N * sizeof *u2);
-    TD_ASSERT(u2 != NULL, "out of memory");
+    radial_function u2 = radial_function_alloc(g);
     for (size_t i = 0; i < N; i++)
-        u2[i] = u[i] * u[i];
+        u2.f[i] = u[i] * u[i];
     /* 1e-10: the same sum as the normalisation above, so only rounding remains. */
-    TD_ASSERT_CLOSE(radial_integrate(g, u2), 1.0, 1e-10, "orbital not normalised");
-    free(u2);
+    TD_ASSERT_CLOSE(radial_integrate(&u2), 1.0, 1e-10, "orbital not normalised");
+    radial_function_free(&u2);
     TD_ASSERT(u[0] > 0.0, "sign convention: u > 0 near the origin");
-    TD_ASSERT(radial_count_nodes(g, u) == target, "converged to a state with the wrong number of nodes");
+    TD_ASSERT(radial_count_nodes(&orb->u) == target, "converged to a state with the wrong number of nodes");
     /* 1e-2: a tail larger than 1% of the maximum at r_max means the grid
      * truncates the state; the user must increase r_max. */
     TD_ASSERT(fabs(u[N - 1]) < 1e-2 * umax, "state not contained in the grid: increase r_max");
-    return e;
+    orb->eps = e;
 }

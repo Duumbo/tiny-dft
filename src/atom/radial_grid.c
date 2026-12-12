@@ -58,12 +58,43 @@ double radial_grid_step(const radial_grid *g)
     return log(g->_r_max / g->_r_min) / (double)(g->n - 1);
 }
 
-double radial_integrate(const radial_grid *g, const double *f)
+radial_function radial_function_alloc(const radial_grid *g)
 {
-    TD_ASSERT(g != NULL && f != NULL, "NULL argument");
+    TD_ASSERT(g != NULL && g->n >= 2, "invalid grid");
+    radial_function rf = {g, calloc(g->n, sizeof(double))};
+    TD_ASSERT(rf.f != NULL, "out of memory");
+    return rf;
+}
+
+void radial_function_free(radial_function *rf)
+{
+    if (rf == NULL)
+        return;
+    free(rf->f);
+    rf->f = NULL;
+    rf->grid = NULL;
+}
+
+void radial_function_check(const radial_function *f)
+{
+    TD_ASSERT(f != NULL && f->grid != NULL && f->f != NULL,
+              "radial_function not allocated (use radial_function_alloc)");
+}
+
+void radial_function_check_same_grid(const radial_function *a, const radial_function *b)
+{
+    radial_function_check(a);
+    radial_function_check(b);
+    TD_ASSERT(a->grid == b->grid, "radial functions live on different grids");
+}
+
+double radial_integrate(const radial_function *f)
+{
+    radial_function_check(f);
+    const radial_grid *g = f->grid;
     double sum = 0.0;
     for (size_t i = 0; i < g->n; i++)
-        sum += f[i] * g->dr[i];
+        sum += f->f[i] * g->dr[i];
     TD_ASSERT(isfinite(sum), "integral is not finite");
     return sum;
 }

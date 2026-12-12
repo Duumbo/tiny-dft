@@ -52,10 +52,12 @@ int main(void)
     for (double h = 0.04; h > 0.0005; h /= 2.0) {
         const size_t n = (size_t)(log(r_max / r_min) / h) + 1;
         radial_grid *g = radial_grid_alloc_log(n, r_min, r_max);
-        double *v = malloc(n * sizeof *v);
-        double *u = malloc(n * NSTATES * sizeof *u);
+        radial_function v = radial_function_alloc(g);
+        radial_orbital orb[NSTATES];
+        for (int k = 0; k < NSTATES; k++)
+            orb[k] = (radial_orbital){.s = {1.0, k + 1, 0}, .u = radial_function_alloc(g)};
         for (size_t i = 0; i < n; i++)
-            v[i] = -1.0 / g->r[i];
+            v.f[i] = -1.0 / g->r[i];
 
         for (int method = 0; method < 3; method++) {
             if (method == 2 && n > DENSE_MAX_N)
@@ -64,21 +66,26 @@ int main(void)
             for (int rep = 0; rep < REPEAT; rep++) {
                 double t0 = now();
                 if (method == 0) {
-                    for (int k = 0; k < NSTATES; k++)
-                        eps[k] = radial_solve(g, v, 1.0, k + 1, 0, 0.0, 1e-10, u + (size_t)k * n);
+                    for (int k = 0; k < NSTATES; k++) {
+                        orb[k].eps = 0.0; /* no head start from the previous run */
+                        radial_solve(&v, 1.0, &orb[k], 1e-10);
+                    }
                 } else {
-                    radial_fd_solve(g, v, 0, NSTATES,
-                                    method == 1 ? RADIAL_FD_TRIDIAG : RADIAL_FD_DENSE, eps, u);
+                    radial_fd_solve(&v, 0, NSTATES,
+                                    method == 1 ? RADIAL_FD_TRIDIAG : RADIAL_FD_DENSE, orb);
                 }
                 best = fmin(best, now() - t0);
+                for (int k = 0; k < NSTATES; k++)
+                    eps[k] = orb[k].eps;
             }
             static const char *name[3] = {"numerov", "tridiag", "dense"};
             printf("  %-9.6f %7zu %-8s %12.4e %12.3e\n", radial_grid_step(g),
                    n, name[method], best, max_rel_err(eps));
             fflush(stdout);
         }
-        free(u);
-        free(v);
+        for (int k = 0; k < NSTATES; k++)
+            radial_function_free(&orb[k].u);
+        radial_function_free(&v);
         radial_grid_free(g);
     }
     return 0;

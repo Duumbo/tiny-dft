@@ -1,4 +1,5 @@
-/* radial_grid.h -- logarithmic radial mesh for the spherical atom (milestone M2).
+/* radial_grid.h -- logarithmic radial mesh for the spherical atom (milestone M2),
+ * and functions sampled on it.
  *
  * r_i = r_min e^{i h}, h = ln(r_max/r_min)/(n-1): uniform in x = ln r
  * [S35, eqs. (2.32)-(2.33)]. Integration rule: see radial_grid.c.
@@ -16,13 +17,30 @@ typedef struct {
     double *dr;      /* dr/di at each point (Jacobian), > 0; length n       */
 } radial_grid;
 
+/* A function sampled on a radial grid: f[i] = f(grid->r[i]), length grid->n.
+ * The grid is borrowed and must outlive the function. Because the values are
+ * always allocated from their grid, a length mismatch cannot happen; functions
+ * that combine several radial_functions check that they share the same grid. */
+typedef struct {
+    const radial_grid *grid;
+    double            *f;
+} radial_function;
+
 radial_grid *radial_grid_alloc_log(size_t n, double r_min, double r_max);
 void         radial_grid_free(radial_grid *g);
 
 /* Uniform step h in x = ln r. */
 double radial_grid_step(const radial_grid *g);
 
-/* Integral of f(r) dr over the grid; f has length g->n. */
-double radial_integrate(const radial_grid *g, const double *f);
+/* Zero-initialised function on grid g; free with radial_function_free(). */
+radial_function radial_function_alloc(const radial_grid *g);
+void            radial_function_free(radial_function *rf);
+
+/* Integral of f(r) dr over its grid. */
+double radial_integrate(const radial_function *f);
+
+/* Checks shared by every function taking a radial_function (TD_ASSERT). */
+void radial_function_check(const radial_function *f);
+void radial_function_check_same_grid(const radial_function *a, const radial_function *b);
 
 #endif /* TINYDFT_RADIAL_GRID_H */

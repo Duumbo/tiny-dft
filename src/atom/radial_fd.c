@@ -74,17 +74,18 @@ static void build_tridiagonal(const radial_grid *g, const double *v, int l,
     }
 }
 
-/* z (column k of a N x ldz-column array) -> normalised u. */
-static void back_transform(const radial_grid *g, const double *z, double *u)
+/* z (one column of the eigenvector matrix) -> normalised u. */
+static void back_transform(const double *z, radial_function *uf)
 {
+    const radial_grid *g = uf->grid;
     const size_t N = g->n;
-    double *u2 = malloc(N * sizeof *u2);
-    TD_ASSERT(u2 != NULL, "out of memory");
+    double *u = uf->f;
+    radial_function u2 = radial_function_alloc(g);
     for (size_t i = 0; i < N; i++) {
         u[i] = z[i] / sqrt(2.0 * g->r[i]);
-        u2[i] = u[i] * u[i];
+        u2.f[i] = u[i] * u[i];
     }
-    const double norm = radial_integrate(g, u2);
+    const double norm = radial_integrate(&u2);
     TD_ASSERT(norm > 0.0, "zero eigenvector");
     /* Sign: positive near the origin, as radial_solve(). The first point where
      * |u| exceeds 1e-12 of the maximum decides (u -> 0 at r_min). */
@@ -97,22 +98,32 @@ static void back_transform(const radial_grid *g, const double *z, double *u)
     const double s = (u[i0] < 0.0 ? -1.0 : 1.0) / sqrt(norm);
     for (size_t i = 0; i < N; i++)
         u[i] *= s;
-    free(u2);
+    radial_function_free(&u2);
 }
 
-void radial_fd_solve(const radial_grid *g, const double *v, int l, size_t nstates,
-                     radial_fd_method method, double *eps, double *u)
+void radial_fd_solve(const radial_function *vf, int l, size_t nstates,
+                     radial_fd_method method, radial_orbital *orb)
 {
-    TD_ASSERT(g != NULL && v != NULL && eps != NULL, "NULL argument");
+    radial_function_check(vf);
+    TD_ASSERT(orb != NULL, "NULL orbitals");
     TD_ASSERT(l >= 0, "l must be >= 0");
+    const radial_grid *g = vf->grid;
     TD_ASSERT(nstates >= 1 && nstates <= g->n, "need 1 <= nstates <= grid size");
     const size_t N = g->n;
-    const char jobz = (u != NULL) ? 'V' : 'N';
+    const int want_u = (orb[0].u.f != NULL);
+    for (size_t k = 0; k < nstates; k++) {
+        TD_ASSERT((orb[k].u.f != NULL) == want_u, "allocate all orbitals or none");
+        if (want_u)
+            radial_function_check_same_grid(vf, &orb[k].u);
+    }
+    const char jobz = want_u ? 'V' : 'N';
+    double *eps = malloc(nstates * sizeof *eps);
+    TD_ASSERT(eps != NULL, "out of memory");
 
     double *d = malloc(N * sizeof *d);
     double *e = malloc(N * sizeof *e);
     TD_ASSERT(d != NULL && e != NULL, "out of memory");
-    build_tridiagonal(g, v, l, d, e);
+    build_tridiagonal(g, vf->f, l, d, e);
 
     double *z = NULL; /* eigenvectors of C, column-major */
     if (method == RADIAL_FD_DENSE) {
@@ -157,14 +168,17 @@ void radial_fd_solve(const radial_grid *g, const double *v, int l, size_t nstate
     for (size_t k = 0; k + 1 < nstates; k++)
         TD_ASSERT(eps[k] < eps[k + 1], "eigenvalues must be ascending and non-degenerate");
 
-    if (u != NULL) {
-        for (size_t k = 0; k < nstates; k++) {
-            double *uk = u + idx_cm(0, k, N);
-            back_transform(g, z + idx_cm(0, k, N), uk);
+    for (size_t k = 0; k < nstates; k++) {
+        orb[k].s.n = l + 1 + (int)k;
+        orb[k].s.l = l;
+        orb[k].eps = eps[k];
+        if (want_u) {
+            back_transform(z + idx_cm(0, k, N), &orb[k].u);
             /* The k-th state of a given l has k nodes ([S35] sec. 2.2.2: n - l - 1). */
-            TD_ASSERT(radial_count_nodes(g, uk) == (int)k, "eigenvector has the wrong node count");
+            TD_ASSERT(radial_count_nodes(&orb[k].u) == (int)k, "eigenvector has the wrong node count");
         }
     }
+    free(eps);
     free(z);
     free(d);
     free(e);
