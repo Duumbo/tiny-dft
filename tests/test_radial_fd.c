@@ -23,11 +23,16 @@ static radial_grid *make_grid(double h)
     return radial_grid_alloc_log(n, r_min, r_max);
 }
 
+static double minus_one_over_r(double r, const void *ctx)
+{
+    (void)ctx;
+    return -1.0 / r;
+}
+
 static radial_function coulomb(const radial_grid *g)
 {
     radial_function v = radial_function_alloc(g);
-    for (size_t i = 0; i < g->n; i++)
-        v.f[i] = -1.0 / g->r[i];
+    radial_function_fill(&v, minus_one_over_r, NULL);
     return v;
 }
 

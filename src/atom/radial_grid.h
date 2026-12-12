@@ -36,6 +36,14 @@ double radial_grid_step(const radial_grid *g);
 radial_function radial_function_alloc(const radial_grid *g);
 void            radial_function_free(radial_function *rf);
 
+/* Set rf->f[i] = fn(r_i, ctx) for every grid point, for analytic functions
+ * (tests, apps, model potentials). ctx carries fn's parameters (e.g. a
+ * charge Z); it is passed through untouched and may be NULL. The values must
+ * be finite (checked). Not meant for the solver's inner loops, where the
+ * arguments would lose their types behind the void pointer. */
+void radial_function_fill(radial_function *rf, double (*fn)(double r, const void *ctx),
+                          const void *ctx);
+
 /* Integral of f(r) dr over its grid. */
 double radial_integrate(const radial_function *f);
 

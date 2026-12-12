@@ -44,6 +44,34 @@ static void integrate_unallocated(void)
     radial_integrate(&f);
 }
 
+/* Integrands for radial_function_fill(). */
+static double density_1s(double r, const void *ctx)
+{
+    (void)ctx;
+    return 4.0 * r * r * exp(-2.0 * r);
+}
+
+static double r4_exp(double r, const void *ctx)
+{
+    (void)ctx;
+    return pow(r, 4) * exp(-r);
+}
+
+static double make_nan(double r, const void *ctx)
+{
+    (void)r;
+    (void)ctx;
+    return NAN;
+}
+
+/* radial_function_fill must refuse non-finite values. */
+static void fill_nan(void)
+{
+    radial_grid *g = radial_grid_alloc_log(100, 1e-3, 10.0);
+    radial_function f = radial_function_alloc(g);
+    radial_function_fill(&f, make_nan, NULL);
+}
+
 int main(int argc, char **argv)
 {
     int verbose = (argc > 1 && strcmp(argv[1], "-v") == 0);
@@ -67,12 +95,11 @@ int main(int argc, char **argv)
      * it is ~ r_min^5/5 ~ 1e-18. 1e-9: covers this truncation with margin;
      * any error from the sum rule itself would show up above it. */
     radial_function f = radial_function_alloc(g);
-    for (size_t i = 0; i < g->n; i++)
-        f.f[i] = 4.0 * g->r[i] * g->r[i] * exp(-2.0 * g->r[i]);
+    radial_function_fill(&f, density_1s, NULL);
     double I1 = radial_integrate(&f);
-    for (size_t i = 0; i < g->n; i++)
-        f.f[i] = pow(g->r[i], 4) * exp(-g->r[i]);
+    radial_function_fill(&f, r4_exp, NULL);
     double I2 = radial_integrate(&f);
+    CHECK(f.f[7] == r4_exp(g->r[7], NULL)); /* fill evaluates at the grid points */
     if (verbose)
         printf("  int 4r^2e^-2r = %.15f (err %.1e); int r^4 e^-r = %.13f (rel err %.1e)\n",
                I1, fabs(I1 - 1.0), I2, fabs(I2 / 24.0 - 1.0));
@@ -85,6 +112,7 @@ int main(int argc, char **argv)
     /* Grid-consistency invariants (review of PR #3). */
     CHECK(aborts(mix_grids));
     CHECK(aborts(integrate_unallocated));
+    CHECK(aborts(fill_nan));
     radial_grid_free(g);
     return TEST_REPORT("test_radial_grid");
 }

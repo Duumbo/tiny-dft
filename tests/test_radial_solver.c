@@ -2,7 +2,7 @@
  *
  * Reference values (Hartree units):
  *   eigenvalues  eps_n = -Z^2/(2 n^2)        [S36] eq. 18.39.35; [S35] eq. (2.24) (in Ry)
- *   1s orbital   u = 2 Z^{3/2} r e^{-Z r}    [S36] eq. 18.39.34 with n=1, l=0;
+ *   1s orbital   u = 2 Z^{3/2} r e^{-Z r}    [S36] eq. 18.39.34 with n=1, l=0;  (u_1s below)
  *                                            [S35] eq. (2.29) gives the same (u = r R, R = sqrt(4 pi) psi)
  *   2p orbital   u = (1/2) sqrt(Z/6) Z^2 r^2 e^{-Z r/2}   [S36] eq. 18.39.34 with n=2, l=1
  *
@@ -30,12 +30,30 @@ static radial_grid *make_grid(double Z, double r_max, double h)
     return radial_grid_alloc_log(n, r_min, r_max);
 }
 
+/* Analytic functions for radial_function_fill(); ctx points to Z. */
+static double coulomb(double r, const void *ctx)
+{
+    return -*(const double *)ctx / r;
+}
+
+/* Exact hydrogen-like orbitals u = r R ([S36] eq. 18.39.34). */
+static double u_1s(double r, const void *ctx)
+{
+    const double Z = *(const double *)ctx;
+    return 2.0 * pow(Z, 1.5) * r * exp(-Z * r);
+}
+
+static double u_2p(double r, const void *ctx)
+{
+    const double Z = *(const double *)ctx;
+    return 0.5 * sqrt(Z / 6.0) * Z * Z * r * r * exp(-Z * r / 2.0);
+}
+
 /* Solve the state (n, l) in -Z/r; orb->u must be allocated on g. */
 static double solve_coulomb(const radial_grid *g, double Z, int n, int l, radial_orbital *orb)
 {
     radial_function v = radial_function_alloc(g);
-    for (size_t i = 0; i < g->n; i++)
-        v.f[i] = -Z / g->r[i];
+    radial_function_fill(&v, coulomb, &Z);
     orb->s = (shell){1.0, n, l};
     orb->eps = 0.0;
     radial_solve(&v, Z, orb, 1e-10); /* see radial_solver.h on tol */
@@ -69,17 +87,12 @@ static double max_orbital_error(double Z, int n, int l)
     radial_grid *g = make_grid(Z, 100.0, 0.01);
     radial_orbital orb = {.u = radial_function_alloc(g)};
     solve_coulomb(g, Z, n, l, &orb);
-    const double *u = orb.u.f;
+    radial_function exact = radial_function_alloc(g);
+    radial_function_fill(&exact, (n == 1 && l == 0) ? u_1s : u_2p, &Z); /* only 1s, 2p used */
     double worst = 0.0;
-    for (size_t i = 0; i < g->n; i++) {
-        double r = g->r[i], exact;
-        if (n == 1 && l == 0)
-            exact = 2.0 * pow(Z, 1.5) * r * exp(-Z * r);
-        else /* n == 2, l == 1 */
-            exact = 0.5 * sqrt(Z / 6.0) * Z * Z * r * r * exp(-Z * r / 2.0);
-        if (fabs(u[i] - exact) > worst)
-            worst = fabs(u[i] - exact);
-    }
+    for (size_t i = 0; i < g->n; i++)
+        worst = fmax(worst, fabs(orb.u.f[i] - exact.f[i]));
+    radial_function_free(&exact);
     if (verbose)
         printf("  orbital Z=%g n=%d l=%d max|u - exact| = %.2e\n", Z, n, l, worst);
     radial_function_free(&orb.u);

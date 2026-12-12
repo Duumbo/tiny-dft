@@ -33,6 +33,12 @@ static double now(void)
     return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec;
 }
 
+static double minus_one_over_r(double r, const void *ctx)
+{
+    (void)ctx;
+    return -1.0 / r; /* hydrogen, Z = 1 */
+}
+
 static double max_rel_err(const double *eps)
 {
     double worst = 0.0;
@@ -56,8 +62,7 @@ int main(void)
         radial_orbital orb[NSTATES];
         for (int k = 0; k < NSTATES; k++)
             orb[k] = (radial_orbital){.s = {1.0, k + 1, 0}, .u = radial_function_alloc(g)};
-        for (size_t i = 0; i < n; i++)
-            v.f[i] = -1.0 / g->r[i];
+        radial_function_fill(&v, minus_one_over_r, NULL);
 
         for (int method = 0; method < 3; method++) {
             if (method == 2 && n > DENSE_MAX_N)

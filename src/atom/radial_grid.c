@@ -75,6 +75,18 @@ void radial_function_free(radial_function *rf)
     rf->grid = NULL;
 }
 
+void radial_function_fill(radial_function *rf, double (*fn)(double r, const void *ctx),
+                          const void *ctx)
+{
+    radial_function_check(rf);
+    TD_ASSERT(fn != NULL, "NULL function");
+    const radial_grid *g = rf->grid;
+    for (size_t i = 0; i < g->n; i++) {
+        rf->f[i] = fn(g->r[i], ctx);
+        TD_ASSERT(isfinite(rf->f[i]), "fn returned a non-finite value");
+    }
+}
+
 void radial_function_check(const radial_function *f)
 {
     TD_ASSERT(f != NULL && f->grid != NULL && f->f != NULL,
