@@ -1,4 +1,4 @@
-# tiny-dft -- minimal DFT in C (project rules: ../CLAUDE.md, R6)
+# tiny-dft -- minimal DFT in C
 #
 #   make          build the library and the apps
 #   make test     build and run every test program in tests/
