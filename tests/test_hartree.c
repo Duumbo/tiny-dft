@@ -2,9 +2,12 @@
  *
  * Reference: the 1s hydrogen-like density n(r) = (Z^3/pi) e^{-2Zr} (one electron),
  * from the orbital [S35] eq. (D.4) / eq. (2.29). Its potential, from [S35] eq. (6.32)
- * integrated in closed form [derived, notes/theory.md]:
+ * in the two-integral form of hartree.h, integrated in closed form [derived]:
+ *   Q(r) = 1 - e^{-2Zr} (1 + 2Zr + 2Z^2 r^2),
+ *   int_r^inf 4 pi s n(s) ds = 4 Z^3 int_r^inf s e^{-2Zs} ds = e^{-2Zr} (Z + 2 Z^2 r),
+ * so that
  *
- *     V_H(r) = 1/r - (Z + 1/r) e^{-2Zr},
+ *     V_H(r) = Q(r)/r + e^{-2Zr} (Z + 2 Z^2 r) = 1/r - (Z + 1/r) e^{-2Zr}.
  *
  * and its Coulomb self-interaction  int n V_H d^3r = (5/8) Z Ha
  * ([S35] eqs. (D.7)-(D.9): "5/4 Z Ry", 1 Ha = 2 Ry by [S35] eq. (2.20)).

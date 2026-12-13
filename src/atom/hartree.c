@@ -9,10 +9,12 @@
  *     U''(r) = -4 pi r n(r),   U(0) = 0,   U(r) -> Q = int 4 pi r^2 n dr  (r -> inf).
  *
  * Log grid. As for the Schroedinger equation ([S35] eqs. (2.34)-(2.35)), set
- * x = ln r and y = U / sqrt(r); the first derivative disappears and [derived,
- * notes/theory.md]
+ * x = ln r and y = U / sqrt(r); the first derivative disappears and [derived]
  *
  *     y''(x) = y/4 - 4 pi r^{5/2} n,
+ *
+ * (with r = e^x, U = e^{x/2} y: dU/dr = e^{-x/2} (y' + y/2) and
+ * d^2U/dr^2 = e^{-3x/2} (y'' - y/4), so y'' = y/4 + r^{3/2} U''),
  *
  * which is [S35] eq. (1.22) with g = -1/4 and s = -4 pi r^{5/2} n, integrated by
  * Numerov's formula with source term [S35] eq. (1.30), error O(h^4) per step
