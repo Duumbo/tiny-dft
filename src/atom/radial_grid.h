@@ -47,6 +47,11 @@ void radial_function_fill(radial_function *rf, double (*fn)(double r, const void
 /* Integral of f(r) dr over its grid. */
 double radial_integrate(const radial_function *f);
 
+/* Running integral F_i = int_{r_0}^{r_i} f(r) dr for every grid point, on f's
+ * grid (F must be a different array from f). Composite Simpson rule in x = ln r,
+ * error O(h^4); see radial_grid.c. Needs at least 3 points. */
+void radial_integrate_cumulative(const radial_function *f, radial_function *F);
+
 /* Checks shared by every function taking a radial_function (TD_ASSERT). */
 void radial_function_check(const radial_function *f);
 void radial_function_check_same_grid(const radial_function *a, const radial_function *b);

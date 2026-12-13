@@ -12,6 +12,8 @@
 #include "atom/radial_grid.h"
 #include "test_util.h"
 
+#define CUMUL_TOL 2.5e-7 /* 10 x the measured 2.4e-8, see test_cumulative() */
+
 /* Run f in a child process; return 1 if it was killed by SIGABRT (TD_ASSERT). */
 static int aborts(void (*f)(void))
 {
@@ -72,6 +74,83 @@ static void fill_nan(void)
     radial_function_fill(&f, make_nan, NULL);
 }
 
+/* F_i = int_{r_0}^{r_i} r^4 e^{-r} dr, from the antiderivative
+ * -e^{-r}(r^4 + 4r^3 + 12r^2 + 24r + 24) [derived: repeated integration by parts]. */
+static double r4_exp_primitive(double r)
+{
+    return -exp(-r) * ((((r + 4.0) * r + 12.0) * r + 24.0) * r + 24.0);
+}
+
+/* Max abs error of the running integral of r^4 e^{-r} on [e^{-8}, 60], step ~h. */
+static double cumulative_error(double h, int verbose)
+{
+    const double r_min = exp(-8.0), r_max = 60.0;
+    radial_grid *g = radial_grid_alloc_log((size_t)(log(r_max / r_min) / h) + 1, r_min, r_max);
+    radial_function f = radial_function_alloc(g), F = radial_function_alloc(g);
+    radial_function_fill(&f, r4_exp, NULL);
+    radial_integrate_cumulative(&f, &F);
+    double err = 0.0;
+    for (size_t i = 0; i < g->n; i++)
+        err = fmax(err, fabs(F.f[i] - (r4_exp_primitive(g->r[i]) - r4_exp_primitive(r_min))));
+    if (verbose)
+        printf("  running int r^4 e^-r: h = %.4f  N = %5zu  max abs err = %.3e (of 24)\n",
+               h, g->n, err);
+    radial_function_free(&f);
+    radial_function_free(&F);
+    radial_grid_free(g);
+    return err;
+}
+
+/* (a + b x + c x^2)/r with x = ln r: the integrand in x is a quadratic, which
+ * Simpson's rule and the first-interval formula integrate exactly. */
+static double quad_in_x(double r, const void *ctx)
+{
+    (void)ctx;
+    const double x = log(r);
+    return (1.0 - 0.5 * x + 0.25 * x * x) / r;
+}
+
+static double quad_in_x_primitive(double x)
+{
+    return x - 0.25 * x * x + x * x * x / 12.0;
+}
+
+static void test_cumulative(int verbose)
+{
+    /* Exactness on a quadratic in x: only rounding remains. The values reach
+     * ~|x|^3/12 ~ 40, so 1e-12 absolute is ~1e-14 relative: a few roundings. */
+    radial_grid *g = radial_grid_alloc_log(101, exp(-8.0), exp(2.0)); /* h = 0.1 */
+    radial_function f = radial_function_alloc(g), F = radial_function_alloc(g);
+    radial_function_fill(&f, quad_in_x, NULL);
+    radial_integrate_cumulative(&f, &F);
+    double err = 0.0;
+    for (size_t i = 0; i < g->n; i++)
+        err = fmax(err, fabs(F.f[i] - (quad_in_x_primitive(log(g->r[i])) - quad_in_x_primitive(-8.0))));
+    if (verbose)
+        printf("  running int, quadratic in x: max abs err = %.3e\n", err);
+    CHECK(err < 1e-12);
+    radial_function_free(&f);
+    radial_function_free(&F);
+    radial_grid_free(g);
+
+    /* O(h^4) [S37] eq. (3.5.8): the error ratio between h and h/2 is ~16.
+     * [12, 20] as for the Numerov test. Absolute tolerance at h = 0.01: the
+     * measured error times ~10 (measured 2026-12-12, printed with -v). */
+    const double e1 = cumulative_error(0.02, verbose), e2 = cumulative_error(0.01, verbose);
+    if (verbose)
+        printf("  running int: error ratio (h = 0.02 / 0.01) = %.2f\n", e1 / e2);
+    CHECK(e1 / e2 > 12.0 && e1 / e2 < 20.0);
+    CHECK(e2 < CUMUL_TOL);
+}
+
+/* The running integral must refuse to overwrite its input. */
+static void cumulative_alias(void)
+{
+    radial_grid *g = radial_grid_alloc_log(100, 1e-3, 10.0);
+    radial_function f = radial_function_alloc(g);
+    radial_integrate_cumulative(&f, &f);
+}
+
 int main(int argc, char **argv)
 {
     int verbose = (argc > 1 && strcmp(argv[1], "-v") == 0);
@@ -109,10 +188,13 @@ int main(int argc, char **argv)
     radial_function_free(&f);
     CHECK(f.f == NULL && f.grid == NULL); /* free resets the handle */
 
+    test_cumulative(verbose);
+
     /* Grid-consistency invariants (review of PR #3). */
     CHECK(aborts(mix_grids));
     CHECK(aborts(integrate_unallocated));
     CHECK(aborts(fill_nan));
+    CHECK(aborts(cumulative_alias));
     radial_grid_free(g);
     return TEST_REPORT("test_radial_grid");
 }
