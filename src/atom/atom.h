@@ -28,11 +28,12 @@ typedef struct {
     shell *shells;   /* nshell shells, in the order of the reference tables: 1s, 2s, 2p, ... */
 } atom_config;
 
-/* One radial orbital per shell. */
+/* One radial orbital per shell. Filled by radial_solve(): s is input,
+ * eps is the starting guess on input and the eigenvalue on output. */
 typedef struct {
-    shell   s;       /* quantum numbers and occupation (copy) */
-    double  eps;     /* Kohn-Sham eigenvalue */
-    double *u;       /* u(r) = r R(r) on the grid; length grid->n */
+    shell           s;    /* quantum numbers and occupation (copy) */
+    double          eps;  /* Kohn-Sham eigenvalue */
+    radial_function u;    /* u(r) = r R(r) on the grid */
 } radial_orbital;
 
 /* Energy terms. The first four are the columns of the NIST LDA tables
@@ -52,11 +53,11 @@ typedef struct {
     const atom_config *cfg;    /* borrowed */
 
     radial_orbital *orb;       /* cfg->nshell orbitals */
-    double *rho;               /* electron density n(r); length grid->n */
-    double *v_h;               /* Hartree potential */
-    double *v_xc;              /* exchange-correlation potential */
-    double *eps_xc;            /* exchange-correlation energy per electron */
-    double *v_eff;             /* -Z/r + v_h + v_xc */
+    radial_function rho;       /* electron density n(r) */
+    radial_function v_h;       /* Hartree potential */
+    radial_function v_xc;      /* exchange-correlation potential */
+    radial_function eps_xc;    /* exchange-correlation energy per electron */
+    radial_function v_eff;     /* -Z/r + v_h + v_xc */
 
     atom_energies E;
     double  drho;              /* density change in the last SCF iteration */
