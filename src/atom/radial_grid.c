@@ -8,6 +8,17 @@
  * written as the sum over grid points of f_i r_i h, as in the reference code
  * of [S35] (comment "\int f(r)dr => \sum_i f_i r_i Delta x").
  * Its accuracy is measured in tests/test_radial_grid.c.
+ *
+ * Running integral (radial_integrate_cumulative): composite Simpson rule
+ * [S37] eq. (3.5.7), error -(b-a)/180 h^4 f^(4)(xi) [S37] eq. (3.5.8), applied
+ * in x to the integrand f(r(x)) r(x), i.e. to f_i dr_i / h. Simpson needs an even
+ * number of intervals, so the even points are summed from r_0 and the odd points
+ * from r_1. The first interval [x_0, x_1] is integrated with the quadratic through
+ * x_0, x_1, x_2 [derived]: int_{x_0}^{x_1} = h (5 y_0 + 8 y_1 - y_2)/12.
+ * (Integrate the Lagrange quadratic over [0, h]; check: y = 1, t, t^2 with
+ * t = x - x_0 give h, h^2/2, h^3/3.) It is exact for quadratics like Simpson,
+ * local error O(h^4), so the odd points keep the O(h^4) of the even ones; the
+ * test integrates a quadratic in x to rounding.
  */
 #include "atom/radial_grid.h"
 
@@ -85,6 +96,22 @@ void radial_function_fill(radial_function *rf, double (*fn)(double r, const void
         rf->f[i] = fn(g->r[i], ctx);
         TD_ASSERT(isfinite(rf->f[i]), "fn returned a non-finite value");
     }
+}
+
+void radial_integrate_cumulative(const radial_function *f, radial_function *F)
+{
+    radial_function_check_same_grid(f, F);
+    TD_ASSERT(f->f != F->f, "F must not alias f");
+    const radial_grid *g = f->grid;
+    TD_ASSERT(g->n >= 3, "the running integral needs at least 3 points");
+    /* y_i h = f_i dr_i: the integrand in x times the step. */
+#define YH(i) (f->f[(i)] * g->dr[(i)])
+    F->f[0] = 0.0;
+    F->f[1] = (5.0 * YH(0) + 8.0 * YH(1) - YH(2)) / 12.0;
+    for (size_t i = 2; i < g->n; i++)
+        F->f[i] = F->f[i - 2] + (YH(i - 2) + 4.0 * YH(i - 1) + YH(i)) / 3.0;
+#undef YH
+    TD_ASSERT(isfinite(F->f[g->n - 1]), "integral is not finite");
 }
 
 void radial_function_check(const radial_function *f)
