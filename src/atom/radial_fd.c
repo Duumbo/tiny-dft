@@ -101,83 +101,119 @@ static void back_transform(const double *z, radial_function *uf)
     radial_function_free(&u2);
 }
 
-void radial_fd_solve(const radial_function *vf, int l, size_t nstates,
-                     radial_fd_method method, radial_orbital *orb)
+/* Preconditions of radial_fd_solve(); returns 1 if the orbitals are wanted
+ * (every orb[k].u allocated on v's grid), 0 if only the eigenvalues are. */
+static int check_arguments(const radial_function *vf, int l, size_t nstates,
+                           const radial_orbital *orb)
 {
     radial_function_check(vf);
     TD_ASSERT(orb != NULL, "NULL orbitals");
     TD_ASSERT(l >= 0, "l must be >= 0");
-    const radial_grid *g = vf->grid;
-    TD_ASSERT(nstates >= 1 && nstates <= g->n, "need 1 <= nstates <= grid size");
-    const size_t N = g->n;
+    TD_ASSERT(nstates >= 1 && nstates <= vf->grid->n, "need 1 <= nstates <= grid size");
     const int want_u = (orb[0].u.f != NULL);
     for (size_t k = 0; k < nstates; k++) {
         TD_ASSERT((orb[k].u.f != NULL) == want_u, "allocate all orbitals or none");
         if (want_u)
             radial_function_check_same_grid(vf, &orb[k].u);
     }
-    const char jobz = want_u ? 'V' : 'N';
-    double *eps = malloc(nstates * sizeof *eps);
-    TD_ASSERT(eps != NULL, "out of memory");
+    return want_u;
+}
 
-    double *d = malloc(N * sizeof *d);
-    double *e = malloc(N * sizeof *e);
-    TD_ASSERT(d != NULL && e != NULL, "out of memory");
-    build_tridiagonal(g, vf->f, l, d, e);
-
-    double *z = NULL; /* eigenvectors of C, column-major */
-    if (method == RADIAL_FD_DENSE) {
-        double *a = calloc(N * N, sizeof *a);
-        double *w = malloc(N * sizeof *w);
-        TD_ASSERT(a != NULL && w != NULL, "out of memory (dense N x N matrix)");
-        for (size_t i = 0; i < N; i++) {
-            a[idx_cm(i, i, N)] = d[i];
-            if (i + 1 < N)
-                a[idx_cm(i, i + 1, N)] = e[i]; /* upper triangle only, UPLO = 'U' */
-        }
-        lapack_int info = LAPACKE_dsyev(LAPACK_COL_MAJOR, jobz, 'U', (lapack_int)N, a,
-                                        (lapack_int)N, w);
-        TD_ASSERT(info == 0, "dsyev failed");
-        for (size_t k = 0; k < nstates; k++)
-            eps[k] = w[k];
-        z = a; /* first nstates columns */
-        free(w);
-    } else {
-        TD_ASSERT(method == RADIAL_FD_TRIDIAG, "unknown method");
-        double *w = malloc(N * sizeof *w);
-        lapack_int *isuppz = malloc(2 * nstates * sizeof *isuppz);
-        TD_ASSERT(w != NULL && isuppz != NULL, "out of memory");
-        if (jobz == 'V') {
-            z = malloc(N * nstates * sizeof *z);
-            TD_ASSERT(z != NULL, "out of memory");
-        }
-        lapack_int m = 0;
-        double zdummy = 0.0;
-        lapack_int info = LAPACKE_dstevr(LAPACK_COL_MAJOR, jobz, 'I', (lapack_int)N, d, e,
-                                         0.0, 0.0, 1, (lapack_int)nstates,
-                                         LAPACKE_dlamch('S'), &m, w,
-                                         z ? z : &zdummy, (lapack_int)N, isuppz);
-        TD_ASSERT(info == 0, "dstevr failed");
-        TD_ASSERT((size_t)m == nstates, "dstevr returned the wrong number of eigenvalues");
-        for (size_t k = 0; k < nstates; k++)
-            eps[k] = w[k];
-        free(w);
-        free(isuppz);
+/* Dense path: copy C (d, e) into the upper triangle of a full N x N matrix and
+ * call dsyev [S27]. Writes the nstates lowest eigenvalues to eps. Returns the
+ * N x N array (column-major): with jobz = 'V' its first nstates columns are the
+ * eigenvectors; the caller frees it in both cases. */
+static double *solve_dense(const double *d, const double *e, size_t N, size_t nstates,
+                           char jobz, double *eps)
+{
+    double *a = calloc(N * N, sizeof *a);
+    double *w = malloc(N * sizeof *w);
+    TD_ASSERT(a != NULL && w != NULL, "out of memory (dense N x N matrix)");
+    for (size_t i = 0; i < N; i++) {
+        a[idx_cm(i, i, N)] = d[i];
+        if (i + 1 < N)
+            a[idx_cm(i, i + 1, N)] = e[i]; /* upper triangle only, UPLO = 'U' */
     }
+    lapack_int info = LAPACKE_dsyev(LAPACK_COL_MAJOR, jobz, 'U', (lapack_int)N, a,
+                                    (lapack_int)N, w);
+    TD_ASSERT(info == 0, "dsyev failed");
+    for (size_t k = 0; k < nstates; k++)
+        eps[k] = w[k];
+    free(w);
+    return a;
+}
 
+/* Tridiagonal path: dstevr [S27] with RANGE = 'I' for eigenpairs 1..nstates and
+ * ABSTOL = dlamch('S') (relative accuracy, see the header comment). d and e are
+ * overwritten. Writes the eigenvalues to eps. Returns the N x nstates
+ * eigenvectors (column-major) if jobz = 'V', NULL otherwise. */
+static double *solve_tridiag(double *d, double *e, size_t N, size_t nstates,
+                             char jobz, double *eps)
+{
+    double *w = malloc(N * sizeof *w);
+    lapack_int *isuppz = malloc(2 * nstates * sizeof *isuppz);
+    TD_ASSERT(w != NULL && isuppz != NULL, "out of memory");
+    double *z = NULL;
+    if (jobz == 'V') {
+        z = malloc(N * nstates * sizeof *z);
+        TD_ASSERT(z != NULL, "out of memory");
+    }
+    lapack_int m = 0;
+    double zdummy = 0.0;
+    lapack_int info = LAPACKE_dstevr(LAPACK_COL_MAJOR, jobz, 'I', (lapack_int)N, d, e,
+                                     0.0, 0.0, 1, (lapack_int)nstates,
+                                     LAPACKE_dlamch('S'), &m, w,
+                                     z ? z : &zdummy, (lapack_int)N, isuppz);
+    TD_ASSERT(info == 0, "dstevr failed");
+    TD_ASSERT((size_t)m == nstates, "dstevr returned the wrong number of eigenvalues");
+    for (size_t k = 0; k < nstates; k++)
+        eps[k] = w[k];
+    free(w);
+    free(isuppz);
+    return z;
+}
+
+/* Fill orb[0..nstates-1] from the eigenvalues eps and, if z != NULL, the
+ * eigenvectors of C (column k of the column-major N x ... array z). */
+static void store_orbitals(const double *eps, const double *z, size_t N, int l,
+                           size_t nstates, radial_orbital *orb)
+{
     for (size_t k = 0; k + 1 < nstates; k++)
         TD_ASSERT(eps[k] < eps[k + 1], "eigenvalues must be ascending and non-degenerate");
-
     for (size_t k = 0; k < nstates; k++) {
         orb[k].s.n = l + 1 + (int)k;
         orb[k].s.l = l;
         orb[k].eps = eps[k];
-        if (want_u) {
+        if (z != NULL) {
             back_transform(z + idx_cm(0, k, N), &orb[k].u);
             /* The k-th state of a given l has k nodes ([S35] sec. 2.2.2: n - l - 1). */
             TD_ASSERT(radial_count_nodes(&orb[k].u) == (int)k, "eigenvector has the wrong node count");
         }
     }
+}
+
+void radial_fd_solve(const radial_function *vf, int l, size_t nstates,
+                     radial_fd_method method, radial_orbital *orb)
+{
+    const int want_u = check_arguments(vf, l, nstates, orb);
+    const char jobz = want_u ? 'V' : 'N';
+    const size_t N = vf->grid->n;
+
+    double *eps = malloc(nstates * sizeof *eps);
+    double *d = malloc(N * sizeof *d);
+    double *e = malloc(N * sizeof *e);
+    TD_ASSERT(eps != NULL && d != NULL && e != NULL, "out of memory");
+    build_tridiagonal(vf->grid, vf->f, l, d, e);
+
+    double *z; /* eigenvectors of C, column-major (dense: also when jobz = 'N') */
+    if (method == RADIAL_FD_DENSE) {
+        z = solve_dense(d, e, N, nstates, jobz, eps);
+    } else {
+        TD_ASSERT(method == RADIAL_FD_TRIDIAG, "unknown method");
+        z = solve_tridiag(d, e, N, nstates, jobz, eps);
+    }
+    store_orbitals(eps, want_u ? z : NULL, N, l, nstates, orb);
+
     free(eps);
     free(z);
     free(d);
