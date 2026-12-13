@@ -11,6 +11,7 @@
 #define TINYDFT_ATOM_H
 
 #include <stddef.h>
+#include <stdio.h>
 
 #include "atom/radial_grid.h"
 #include "common/xc_lda.h"
@@ -72,7 +73,40 @@ typedef struct {
     size_t max_iter;
 } scf_params;
 
+/* ---- SCF of the spherical atom (M2.4). Design: notes/data-structures.md §3.4 and
+ * the M2.4 proposal; sources in atom.c. ----------------------------------------- */
+
+/* Allocate the state on a borrowed grid and configuration. Every radial_function
+ * (orbitals included) is allocated on grid and zeroed; orb[k].s = cfg->shells[k],
+ * orb[k].eps = -Z^2/(2 n^2) (hydrogen-like starting energy for radial_solve).
+ * Checks: grid and cfg non-NULL, Z > 0, nshell >= 1; each shell n >= 1,
+ * 0 <= l < n, 0 <= occ <= 2(2l+1); sum of occ == Z (neutral atom). */
 atom_state *atom_state_alloc(const radial_grid *grid, const atom_config *cfg, xc_kind xc);
 void        atom_state_free(atom_state *st);
+
+/* n(r) = sum_k occ_k u_k(r)^2 / (4 pi r^2) from st->orb, into n (on st->grid).
+ * Checks: n >= 0 and int 4 pi r^2 n dr == sum of occ. */
+void atom_density(const atom_state *st, radial_function *n);
+
+/* From st->rho: st->v_h (radial_hartree), st->eps_xc and st->v_xc (xc_lda_eval
+ * with st->xc), st->v_eff = -Z/r + v_h + v_xc. */
+void atom_potential(atom_state *st);
+
+/* One SCF iteration at mixing fraction mix (0 < mix <= 1):
+ *   1. solve every orbital in st->v_eff (radial_solve);
+ *   2. n_out = density of the new orbitals (atom_density);
+ *   3. st->E: every term of atom_energies (direct form with n_out, double-counting
+ *      form with the input density st->rho);
+ *   4. st->drho = int 4 pi r^2 |n_out - st->rho| dr;
+ *   5. st->rho = mix n_out + (1 - mix) st->rho, then atom_potential(st);
+ *   6. st->iter += 1.
+ * Before the first step, st->rho and the potential must be set: atom_scf() starts
+ * from rho = 0, i.e. v_eff = -Z/r. */
+void atom_scf_step(atom_state *st, double mix);
+
+/* Iterate atom_scf_step until st->drho < p->tol or p->max_iter steps. Returns 1 if
+ * converged, 0 otherwise. log: one line per iteration (iter, drho, E.total,
+ * E.total_dc), or NULL for no output. */
+int atom_scf(atom_state *st, const scf_params *p, FILE *log);
 
 #endif /* TINYDFT_ATOM_H */
