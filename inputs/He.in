@@ -1,0 +1,7 @@
+# Helium, spin-unpolarised LDA (VWN), the NIST "LDA" column [S08].
+# Grid and SCF settings as in tests/test_atom.c; converged in M2.6.
+Z      2
+shell  1 0 2.0          # 1s^2
+grid   8 40 0.01        # r_min = e^-8 / Z, r_max = 40 bohr, h = 0.01
+xc     vwn
+scf    0.5 1e-10 200    # mix, tol on drho, max iterations
