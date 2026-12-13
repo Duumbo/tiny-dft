@@ -20,5 +20,7 @@ EOF
 )"
     echo "lapacke:   $(pkg-config --modversion lapacke) (OpenBLAS)"
     echo "fftw3:     $(pkg-config --modversion fftw3)"
+    echo "threads:   OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-unset} OMP_NUM_THREADS=${OMP_NUM_THREADS:-unset}"
+    echo "cpu:       $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
 } > "$dir/meta.txt"
 echo "wrote $dir/meta.txt"
