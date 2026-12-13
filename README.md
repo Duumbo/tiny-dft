@@ -1,7 +1,19 @@
 # tiny-dft
 
-A minimal Kohn–Sham DFT code written from scratch in C, for learning. Every equation in the code cites its
+A (WIP) minimal Kohn–Sham DFT code written from scratch in C, for learning. Every equation in the code cites its
 source; the sources are listed in [`SOURCES.md`](SOURCES.md).
+
+The inspiration of this project is the much older python project of the same name
+by Toon Verstraelen [https://github.com/theochem/tinydft](TinyDFT). This project
+here is much more of a personal playground to understand the many moving parts
+of a DFT, and much of its code is written by Claude. This project is not meant
+to be used to produce accurate results; at least, it does not waranty that any
+computations will be correct.
+
+Any usage of this code should properly cite the original sources for the algorithms.
+We ask that you do not cite this project, instead you should follow the sources
+indicated in the comments and in [`SOURCES.md`](SOURCES.md) to find the appropriate
+authors to cite.
 
 ## Build and test
 
@@ -11,6 +23,8 @@ make test     # every test program in tests/
 ```
 
 Requirements: gcc (C11), LAPACKE and BLAS (OpenBLAS), FFTW3, pkg-config.
+It does not depend on `libxc` or other - much better - implementations of the
+tooling required for a DFT computation.
 
 ## Layout
 
