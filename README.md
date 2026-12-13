@@ -4,7 +4,7 @@ A (WIP) minimal Kohn–Sham DFT code written from scratch in C, for learning. Ev
 source; the sources are listed in [`SOURCES.md`](SOURCES.md).
 
 The inspiration of this project is the much older python project of the same name
-by Toon Verstraelen [https://github.com/theochem/tinydft](TinyDFT). This project
+by Toon Verstraelen [TinyDFT](https://github.com/theochem/tinydft). This project
 here is much more of a personal playground to understand the many moving parts
 of a DFT, and much of its code is written by Claude. This project is not meant
 to be used to produce accurate results; at least, it does not waranty that any
