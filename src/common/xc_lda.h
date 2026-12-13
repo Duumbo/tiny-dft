@@ -19,7 +19,8 @@
 typedef enum { XC_LDA_VWN, XC_LDA_GTH_PADE } xc_kind;
 
 /* Pointwise: eps_xc[i] = energy per electron, v_xc[i] = d(n eps_xc)/dn
- * ([S02] eq. (2.7)), at density rho[i] >= 0, for i < n.
+ * ([S02] eq. (2.7)), at density rho[i] >= 0, for i < n. Below 1e-30 bohr^-3
+ * both are set to 0 (rounding limit of the fits, see xc_lda.c).
  * The caller provides the output arrays. */
 void xc_lda_eval(xc_kind kind, size_t n, const double *rho,
                  double *eps_xc, double *v_xc);
